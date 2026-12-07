@@ -12,9 +12,10 @@ import {
   ResponsiveContainer,
   Legend,
   ReferenceLine,
+  LabelList,
 } from 'recharts';
 
-const navItems = ['Home', 'Cadastro', 'Dashboards', 'Database'];
+const navItems = ['Home', 'Cadastro', 'Database'];
 const cadastroTabs = ['Pagamento', 'Categoria'];
 
 const databaseColumns = [
@@ -127,249 +128,13 @@ function OwnerPins({ ownerNames, selectedOwner, onSelectOwner }) {
   );
 }
 
-function HomePage() {
-  const [allPayments, setAllPayments] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedOwner, setSelectedOwner] = useState(null);
-
-  const ownerNames = [...new Set(allPayments.map((p) => p.owner?.name).filter(Boolean))].sort();
-  const payments = selectedOwner
-    ? allPayments.filter((p) => p.owner?.name === selectedOwner)
-    : allPayments;
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch('http://localhost:3000/payment');
-        if (!res.ok) return;
-        const data = await res.json();
-        setAllPayments(Array.isArray(data.payments) ? data.payments : []);
-      } catch {
-        // silent fail — home shows fallback state
-      } finally {
-        setIsLoading(false);
-      }
-    }
-    load();
-  }, []);
-
-  const nextMonthKey = (() => {
-    const now = new Date();
-    const d = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  })();
-
-  const nextMonthPayments = payments.filter((p) =>
-    (p['reference-date'] ?? '').startsWith(nextMonthKey),
-  );
-
-  const totalNextMonth = nextMonthPayments.reduce((sum, p) => sum + p.amount, 0);
-  const activeCategories = new Set(payments.map((p) => p.category?.name).filter(Boolean)).size;
-
-  const dynamicHighlights = [
-    { value: isLoading ? '...' : formatCurrency(totalNextMonth), label: `Gasto em ${formatMonthLabel(nextMonthKey)}` },
-    { value: isLoading ? '...' : String(activeCategories), label: 'Categorias com lancamentos' },
-    { value: isLoading ? '...' : String(payments.length), label: 'Pagamentos registrados' },
-  ];
-
-  const byCategory = Object.values(
-    nextMonthPayments.reduce((acc, p) => {
-      const name = p.category?.name ?? 'Sem categoria';
-      if (!acc[name]) acc[name] = { name, value: 0 };
-      acc[name].value += p.amount;
-      return acc;
-    }, {}),
-  )
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 5);
-
-  const totalForPie = byCategory.reduce((sum, c) => sum + c.value, 0);
-
-  const recentPayments = [...payments]
-    .sort((a, b) => (b['payment-date'] ?? '').localeCompare(a['payment-date'] ?? ''))
-    .slice(0, selectedOwner ? 15 : 5);
-
-  const byMonth = (() => {
-    const now = new Date();
-    const startDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    const months = Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(startDate.getFullYear(), startDate.getMonth() + i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      return { key, month: formatMonthLabel(key), value: 0 };
-    });
-    payments.forEach((p) => {
-      const key = (p['reference-date'] ?? '').substring(0, 7);
-      const entry = months.find((m) => m.key === key);
-      if (entry) entry.value += p.amount;
-    });
-    return months;
-  })();
-
-  return (
-    <section className="content-panel page-stack">
-      <div className="hero-layout">
-        <section className="hero-copy">
-          <span className="eyebrow">Household Financial</span>
-          <h1>{selectedOwner ? `Financas de ${selectedOwner}` : 'Financas da casa'}</h1>
-          <p className="lead">
-            Selecione um responsavel para ver apenas os gastos dele, ou deixe em "Todos" para a
-            visao completa da casa.
-          </p>
-
-          <OwnerPins ownerNames={ownerNames} selectedOwner={selectedOwner} onSelectOwner={setSelectedOwner} />
-
-          <div className="highlights-grid">
-            {dynamicHighlights.map((item) => (
-              <article key={item.label} className="metric-card">
-                <strong>{item.value}</strong>
-                <span>{item.label}</span>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <aside className="dashboard-card">
-          <div className="dashboard-card__top">
-            <div>
-              <p className="section-label">Top categorias · {formatMonthLabel(nextMonthKey)}</p>
-              <h2>Maiores gastos</h2>
-            </div>
-            {!isLoading && byCategory.length > 0 && (
-              <span className="status-pill">{byCategory.length} categorias</span>
-            )}
-          </div>
-
-          {isLoading ? (
-            <p className="card-copy home-loading-copy">Carregando...</p>
-          ) : byCategory.length === 0 ? (
-            <p className="card-copy home-loading-copy">Nenhum lancamento em {formatMonthLabel(nextMonthKey)}.</p>
-          ) : (
-            <>
-              <ResponsiveContainer width="100%" height={200}>
-                <PieChart>
-                  <Pie
-                    data={byCategory}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={82}
-                    innerRadius={44}
-                    paddingAngle={2}
-                  >
-                    {byCategory.map((_, i) => (
-                      <Cell key={i} fill={DASH_COLORS[i % DASH_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value) => [formatCurrency(value), 'Total']}
-                    contentStyle={TOOLTIP_STYLE}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-
-              <div className="category-list">
-                {byCategory.map((cat, i) => (
-                  <div key={cat.name} className="category-row">
-                    <span className="category-row__name">{cat.name}</span>
-                    <div className="category-bar-wrap">
-                      <div
-                        className="category-bar"
-                        style={{
-                          width: `${Math.round((cat.value / totalForPie) * 100)}%`,
-                          background: DASH_COLORS[i % DASH_COLORS.length],
-                        }}
-                      />
-                    </div>
-                    <strong>{formatCurrency(cat.value)}</strong>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </aside>
-      </div>
-
-      {!isLoading && (
-        <article className="content-card">
-          <span className="section-label">Projecao Mensal</span>
-          <h2>Gastos por mes de referencia</h2>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={byMonth} margin={{ top: 8, right: 24, bottom: 8, left: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(20,33,61,0.08)" vertical={false} />
-              <XAxis
-                dataKey="month"
-                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tickFormatter={(v) => `R$${(v / 1000).toFixed(0)}k`}
-                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                formatter={(value) => [formatCurrency(value), 'Total']}
-                contentStyle={TOOLTIP_STYLE}
-              />
-              <Bar dataKey="value" fill="#386641" radius={[8, 8, 0, 0]} maxBarSize={52} />
-            </BarChart>
-          </ResponsiveContainer>
-        </article>
-      )}
-
-      {!isLoading && recentPayments.length > 0 && (
-        <article className="content-card">
-          <span className="section-label">Ultimos lancamentos</span>
-          <h2>Pagamentos recentes</h2>
-          <div className="table-wrap table-wrap--database" style={{ marginTop: '20px' }}>
-            <table className="data-table data-table--dark">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Responsavel</th>
-                  <th>Categoria</th>
-                  <th>Descricao</th>
-                  <th>Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentPayments.map((payment, i) => (
-                  <tr key={payment.id ?? i}>
-                    <td>{payment['payment-date'] ?? '-'}</td>
-                    <td>{payment.owner?.name ?? '-'}</td>
-                    <td>{payment.category?.name ?? '-'}</td>
-                    <td>{payment.description ?? '-'}</td>
-                    <td>{formatCurrency(payment.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
-      )}
-    </section>
-  );
+function getNextReferenceMonthValue() {
+  const today = new Date();
+  const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  return `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function PaymentForm() {
-  const getNextReferencePeriod = () => {
-    const today = new Date();
-    const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-
-    return {
-      year: nextMonthDate.getFullYear(),
-      month: nextMonthDate.getMonth() + 1,
-    };
-  };
-
-  const getNextReferenceMonthValue = () => {
-    const { year, month } = getNextReferencePeriod();
-
-    return `${year}-${String(month).padStart(2, '0')}`;
-  };
-
   const getTodayValue = () => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -997,11 +762,50 @@ function formatMonthLabel(key) {
   return `${MONTH_NAMES[Number(month) - 1]}/${String(year).slice(2)}`;
 }
 
-function DashboardsPage() {
+function getExpenseType(payment) {
+  if (payment['is-fixed-expense']) return 'fixed';
+  return payment['is-installments'] ? 'installments' : 'cash';
+}
+
+function getTwelveReferenceMonths(payments, now = new Date()) {
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 10 + index, 1);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    return { key, month: formatMonthLabel(key), fixed: 0, installments: 0, cash: 0, total: 0 };
+  });
+  const byKey = new Map(months.map((month) => [month.key, month]));
+
+  payments.forEach((payment) => {
+    const month = byKey.get((payment['reference-date'] ?? '').substring(0, 7));
+    if (!month) return;
+    month[getExpenseType(payment)] += payment.amount;
+    month.total += payment.amount;
+  });
+
+  return months.map((month) => ({
+    ...month,
+    fixedPercent: month.total ? (month.fixed / month.total) * 100 : 0,
+    installmentsPercent: month.total ? (month.installments / month.total) * 100 : 0,
+    cashPercent: month.total ? (month.cash / month.total) * 100 : 0,
+  }));
+}
+
+function renderBarPercent({ viewBox, value }) {
+  const { x, y, width, height } = viewBox;
+  if (!value || width < 24 || height < 18) return null;
+  return (
+    <text x={x + width / 2} y={y + height / 2} fill="#fff" textAnchor="middle" dominantBaseline="central" fontSize={11}>
+      {`${value.toFixed(0)}%`}
+    </text>
+  );
+}
+
+function HomePage() {
   const [payments, setPayments] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [dashError, setDashError] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState('');
+  const [defaultMonth] = useState(getNextReferenceMonthValue);
+  const [selectedMonth, setSelectedMonth] = useState(defaultMonth);
   const [selectedOwner, setSelectedOwner] = useState(null);
 
   useEffect(() => {
@@ -1022,11 +826,12 @@ function DashboardsPage() {
     load();
   }, []);
 
-  const availableMonths = [...new Set(
-    payments
+  const availableMonths = [...new Set([
+    defaultMonth,
+    ...payments
       .map((p) => (p['reference-date'] ?? '').substring(0, 7))
       .filter((k) => k.length === 7),
-  )].sort();
+  ])].sort();
 
   const ownerNames = [...new Set(payments.map((p) => p.owner?.name ?? 'Desconhecido'))].sort();
 
@@ -1081,11 +886,7 @@ function DashboardsPage() {
     }, {}),
   ).sort((a, b) => a.key.localeCompare(b.key));
 
-  const fixedVsVariable = [
-    { name: 'Fixo', value: parseFloat(fixedAmount.toFixed(2)) },
-    { name: 'Variavel', value: parseFloat(variableAmount.toFixed(2)) },
-  ];
-
+  const twelveReferenceMonths = getTwelveReferenceMonths(byMonthSource);
   const installmentsForecast = (() => {
     const now = new Date();
     const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1095,20 +896,11 @@ function DashboardsPage() {
       const refDate = p['reference-date'] ?? '';
       const refKey = refDate.substring(0, 7);
       if (refKey.length < 7) return;
-      const quantityCurrent = Number(p['quantity_installments']) || 1;
-      const totalInstallments = Number(p['number-installments']) || 1;
-      const remaining = totalInstallments - quantityCurrent;
-      if (remaining <= 0) return;
-      const [refYear, refMonth] = refKey.split('-').map(Number);
-      for (let i = 1; i <= remaining; i++) {
-        const futureDate = new Date(refYear, refMonth - 1 + i, 1);
-        const futureKey = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(2, '0')}`;
-        if (futureKey <= currentMonthKey) continue;
-        if (!map[futureKey]) {
-          map[futureKey] = { key: futureKey, month: formatMonthLabel(futureKey), value: 0 };
-        }
-        map[futureKey].value += p.amount;
+      if (refKey <= currentMonthKey) return;
+      if (!map[refKey]) {
+        map[refKey] = { key: refKey, month: formatMonthLabel(refKey), value: 0 };
       }
+      map[refKey].value += p.amount;
     });
     return Object.values(map).sort((a, b) => a.key.localeCompare(b.key));
   })();
@@ -1124,7 +916,7 @@ function DashboardsPage() {
     return (
       <section className="content-panel page-stack">
         <div className="section-heading">
-          <span className="eyebrow">Dashboards</span>
+          <span className="eyebrow">Home</span>
           <h1>Carregando dados...</h1>
         </div>
       </section>
@@ -1133,14 +925,6 @@ function DashboardsPage() {
 
   return (
     <section className="content-panel page-stack">
-      <div className="section-heading">
-        <span className="eyebrow">Dashboards</span>
-        <h1>Visao financeira geral</h1>
-        <p className="lead compact-lead">
-          Analise seus gastos por categoria, responsavel, cartao e projecao mensal com base nos lancamentos cadastrados.
-        </p>
-      </div>
-
       {dashError ? <p className="form-feedback error">{dashError}</p> : null}
 
       <OwnerPins ownerNames={ownerNames} selectedOwner={selectedOwner} onSelectOwner={setSelectedOwner} />
@@ -1253,82 +1037,56 @@ function DashboardsPage() {
       </article>
 
       <article className="content-card">
-        <span className="section-label">Resumo de Categorias</span>
-        <h2>Todas as categorias e valor gasto</h2>
+        <span className="section-label">Evolucao mensal</span>
+        <h2>Gastos por tipo em 12 meses</h2>
         <p className="card-copy">
-          Totais por categoria considerando os filtros atuais de mes e responsavel.
+          Totais por mes de referencia, dos ultimos 11 meses ao proximo mes, para o responsavel selecionado.
+          Percentuais pequenos aparecem ao passar o mouse. Despesas fixas parceladas sao consideradas fixas.
         </p>
-        {categoryTotals.length === 0 ? (
-          <p className="card-copy" style={{ marginTop: '12px' }}>Nenhum gasto encontrado para os filtros selecionados.</p>
-        ) : (
-          <div className="table-wrap table-wrap--database" style={{ marginTop: '16px' }}>
-            <table className="data-table data-table--dark">
-              <thead>
-                <tr>
-                  <th>Categoria</th>
-                  <th>Valor gasto</th>
-                </tr>
-              </thead>
-              <tbody>
-                {categoryTotals.map((item) => (
-                  <tr key={item.name}>
-                    <td>{item.name}</td>
-                    <td>{formatCurrency(item.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="monthly-types-chart">
+          <div className="monthly-types-chart__content">
+            <ResponsiveContainer width="100%" height={340}>
+              <BarChart data={twelveReferenceMonths} margin={{ top: 8, right: 24, bottom: 8, left: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(20,33,61,0.08)" vertical={false} />
+                <XAxis dataKey="month" tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={(v) => `R$${(v / 1000).toFixed(0)}k`} tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={TOOLTIP_STYLE}
+                  labelFormatter={(label, payload) => `${label} - Total: ${formatCurrency(payload?.[0]?.payload?.total ?? 0)}`}
+                  formatter={(value, name, entry) => [
+                    `${formatCurrency(value)} (${entry.payload.total ? ((value / entry.payload.total) * 100).toFixed(1) : '0'}%)`,
+                    name,
+                  ]}
+                />
+                <Legend />
+                <Bar dataKey="fixed" name="Fixas" stackId="expenses" fill="#14213d" maxBarSize={52}>
+                  <LabelList dataKey="fixedPercent" content={renderBarPercent} />
+                </Bar>
+                <Bar dataKey="installments" name="Parcelados" stackId="expenses" fill="#2ec4b6" maxBarSize={52}>
+                  <LabelList dataKey="installmentsPercent" content={renderBarPercent} />
+                </Bar>
+                <Bar dataKey="cash" name="À Vista" stackId="expenses" fill="#e76f51" maxBarSize={52}>
+                  <LabelList dataKey="cashPercent" content={renderBarPercent} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-        )}
-      </article>
-
-      <article className="content-card">
-        <span className="section-label">Parcelas Futuras</span>
-        <h2>Projecao de parcelas por mes</h2>
-        <p className="card-copy">
-          Total a pagar de compras parceladas em andamento, mes a mes, com base nas parcelas restantes registradas.
-        </p>
-        {installmentsForecast.length === 0 ? (
-          <p className="card-copy" style={{ marginTop: '12px' }}>Nenhuma parcela futura encontrada.</p>
-        ) : (
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={installmentsForecast} margin={{ top: 8, right: 24, bottom: 8, left: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(20,33,61,0.08)" vertical={false} />
-              <XAxis
-                dataKey="month"
-                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tickFormatter={(v) => `R$${(v / 1000).toFixed(1)}k`}
-                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                formatter={(value) => [formatCurrency(value), 'Total parcelado']}
-                contentStyle={TOOLTIP_STYLE}
-              />
-              <Bar dataKey="value" fill="#2ec4b6" radius={[8, 8, 0, 0]} maxBarSize={52} />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
+        </div>
       </article>
 
       <div className="dash-charts-grid">
         <article className="content-card">
           <span className="section-label">Cartao</span>
           <h2>Gastos por cartao</h2>
-          <ResponsiveContainer width="100%" height={280}>
+          <ResponsiveContainer width="100%" height={380}>
             <PieChart>
               <Pie
                 data={byCard}
                 dataKey="value"
                 nameKey="name"
                 cx="50%"
-                cy="46%"
-                outerRadius={105}
+                cy="50%"
+                outerRadius={115}
                 innerRadius={52}
                 paddingAngle={3}
                 label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
@@ -1386,6 +1144,72 @@ function DashboardsPage() {
           })()}
         </article>
       </div>
+
+      <article className="content-card">
+        <span className="section-label">Parcelas Futuras</span>
+        <h2>Projecao de parcelas por mes</h2>
+        <p className="card-copy">
+          Total dos lancamentos parcelados registrados para cada mes de referencia futuro.
+        </p>
+        {installmentsForecast.length === 0 ? (
+          <p className="card-copy" style={{ marginTop: '12px' }}>Nenhuma parcela futura encontrada.</p>
+        ) : (
+          <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={installmentsForecast} margin={{ top: 8, right: 24, bottom: 8, left: 20 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(20,33,61,0.08)" vertical={false} />
+              <XAxis
+                dataKey="month"
+                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tickFormatter={(v) => `R$${(v / 1000).toFixed(1)}k`}
+                tick={{ fill: 'rgba(20,33,61,0.6)', fontSize: 12 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                formatter={(value) => [formatCurrency(value), 'Total parcelado']}
+                contentStyle={TOOLTIP_STYLE}
+              />
+              <Bar dataKey="value" fill="#2ec4b6" radius={[8, 8, 0, 0]} maxBarSize={52} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </article>
+
+      <article className="content-card">
+        <span className="section-label">Resumo de Categorias</span>
+        <h2>Todas as categorias e valor gasto</h2>
+        <p className="card-copy">
+          Totais por categoria considerando os filtros atuais de mes e responsavel.
+        </p>
+        {categoryTotals.length === 0 ? (
+          <p className="card-copy" style={{ marginTop: '12px' }}>Nenhum gasto encontrado para os filtros selecionados.</p>
+        ) : (
+          <div className="table-wrap table-wrap--database" style={{ marginTop: '16px' }}>
+            <table className="data-table data-table--dark">
+              <thead>
+                <tr>
+                  <th>Categoria</th>
+                  <th>Valor gasto</th>
+                  <th>% do gasto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {categoryTotals.map((item) => (
+                  <tr key={item.name}>
+                    <td>{item.name}</td>
+                    <td>{formatCurrency(item.value)}</td>
+                    <td>{totalAmount ? `${((item.value / totalAmount) * 100).toFixed(2).replace('.', ',')}%` : '0,00%'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </article>
 
     </section>
   );
@@ -1592,10 +1416,6 @@ function App() {
   const renderPage = () => {
     if (activePage === 'Cadastro') {
       return <CadastroPage />;
-    }
-
-    if (activePage === 'Dashboards') {
-      return <DashboardsPage />;
     }
 
     if (activePage === 'Database') {
