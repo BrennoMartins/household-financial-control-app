@@ -814,6 +814,14 @@ button {
   font-weight: 600;
 }
 
+.monthly-types-chart {
+  overflow-x: auto;
+}
+
+.monthly-types-chart__content {
+  min-width: 700px;
+}
+
 .dash-charts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
